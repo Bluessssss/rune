@@ -1,0 +1,1 @@
+- The glass lens bends along a smoothed depth, so a bevel that reaches the middle of a long panel has no crease; frosted glass lifts a dark backdrop less, and the rim's hairline follows the light.

@@ -10,14 +10,15 @@
 // split:  p0 (offset x pt, offset y pt, glitch, feather)
 
 // Frosted material, after Apple's "regular" glass: a saturation boost puts back the colour that
-// blur and scrim take out, and a compressive transfer lifts dark backdrops while light ones
-// barely move (macOS 26 Control Center measures sRGB L' = 0.58 L + 0.134; iOS keeps more of
-// the colour, so this sits a little above that). k = 0..1.
+// blur and scrim take out, and a transfer that lifts dark backdrops while light ones barely
+// move (sRGB L' = 0.9 L + 0.1 at full frost: 0.2 -> 0.28, 0.92 -> 0.93). Control Center's
+// darker curve (0.58 L + 0.134) greyed light glass; a dark theme dims through the lens tint.
+// k = 0..1.
 fn frosted(c: vec3f, k: f32) -> vec3f {
     let l = lum(c);
     let sat = max(mix(vec3f(l), c, 1.0 + 0.9 * k), vec3f(0.0));
     let e = to_srgb(sat);
-    return to_lin(e * (1.0 - 0.32 * k) + vec3f(0.11 * k));
+    return to_lin(e * (1.0 - 0.1 * k) + vec3f(0.1 * k));
 }
 
 fn lens_sd(c: Ctx, i: Inst, q: vec2f) -> f32 {
@@ -26,6 +27,22 @@ fn lens_sd(c: Ctx, i: Inst, q: vec2f) -> f32 {
     let cb = i.p3.xy + i.p3.zw * 0.5 - c.c;
     let db = sd_rrect(q - cb, i.p3.zw * 0.5, i.p2.w);
     return mix(smin(da, db, i.p2.z), db, i.shape.w);
+}
+
+const LENS_SOFT: f32 = 0.35;
+// Genmubot: the depth the lens bends along. The exact distance creases where the nearest edge
+// changes (the diagonals out of each corner, the middle of a panel), which a bevel reaching the
+// middle shows as a fold. A soft minimum over the four edges has no crease; taking the smaller
+// of it and the exact distance keeps the rounded corners' rim. A gooey union keeps the exact field.
+fn lens_depth(c: Ctx, i: Inst, q: vec2f) -> f32 {
+    let exact = -lens_sd(c, i, q);
+    if (i.p3.z > 0.0) { return exact; }
+    let k = max(i.p0.x * LENS_SOFT, 0.5);
+    let e = vec4f(c.half.x + q.x, c.half.x - q.x, c.half.y + q.y, c.half.y - q.y);
+    let m = min(min(e.x, e.y), min(e.z, e.w));
+    let w = exp(-(e - vec4f(m)) / k);
+    let soft = m - k * log(w.x + w.y + w.z + w.w);
+    return min(exact, soft);
 }
 
 // Thin-surface optics (psychopomp math/optics.rs): sideways travel per unit depth through a surface
@@ -96,9 +113,6 @@ fn shade(in: VOut) -> vec4f {
         let d = lens_sd(c, i, c.q);
         let presence = i.p1.x;
         let e = 0.5;
-        let gx = lens_sd(c, i, c.q + vec2f(e, 0.0)) - lens_sd(c, i, c.q - vec2f(e, 0.0));
-        let gy = lens_sd(c, i, c.q + vec2f(0.0, e)) - lens_sd(c, i, c.q - vec2f(0.0, e));
-        let nrm = vec2f(gx, gy) / max(length(vec2f(gx, gy)), 1e-5);
         let coverage = clamp(0.5 - d * s, 0.0, 1.0);
         // Drop shadow + contact (outside), scaled by presence: glass materialises by lensing.
         let sd = lens_sd(c, i, c.q - vec2f(0.0, 5.0 * presence));
@@ -110,11 +124,20 @@ fn shade(in: VOut) -> vec4f {
         }
         let depth = -d;
         let bevel = max(i.p0.x, 0.5);
-        let tt = clamp(depth / bevel, 0.0, 1.0);
-        let bend = i.p0.y * bend_at(tt) * presence;
+        // Refraction follows the smooth depth; its slope fades to nothing where opposite edges
+        // balance, so the bend does too instead of flipping across the middle.
+        let soft = lens_depth(c, i, c.q);
+        let slope = vec2f(
+            lens_depth(c, i, c.q + vec2f(e, 0.0)) - lens_depth(c, i, c.q - vec2f(e, 0.0)),
+            lens_depth(c, i, c.q + vec2f(0.0, e)) - lens_depth(c, i, c.q - vec2f(0.0, e)),
+        ) / (2.0 * e);
+        let tt = clamp(soft / bevel, 0.0, 1.0);
+        let bend = i.p0.y * bend_at(tt) * presence * min(length(slope), 1.0);
         let mag = mix(1.0, i.p0.w, presence);
         let ctr = c.c;
-        let inward = -nrm;
+        let inward = slope / max(length(slope), 1e-5);
+        // The light reads the same smooth surface, or the creased normal lights a fold anyway.
+        let nrm = -inward;
         let dsp = i.p0.z;
         let local = c.p - ctr;
         let srcg = ctr + (local + inward * bend) / mag;
@@ -161,9 +184,10 @@ fn shade(in: VOut) -> vec4f {
         let fres = pow(1.0 - tt, 3.0) * 0.05 * (0.25 + 0.75 * sky);
         let line = gauss(depth - 0.75, 0.55);
         let glow = gauss(depth - 1.4, 2.4);
-        let spec = line * (0.9 * pow(facing, 2.5) + 0.35 * pow(away, 3.0)) + glow * 0.1 * pow(facing, 4.0);
+        let spec = line * (0.9 * pow(facing, 2.5) + 0.12 * pow(away, 3.0)) + glow * 0.1 * pow(facing, 4.0);
         let inner = gauss(tt - 0.32, 0.18) * away * away * 0.06;
-        let edge = gauss(depth - 0.3, 0.45) * 0.12;
+        // Genmubot: the hairline follows the light too; an even one reads as a glowing ring.
+        let edge = gauss(depth - 0.3, 0.45) * 0.12 * (pow(facing, 2.0) + 0.3 * pow(away, 2.0));
         let light = (0.004 + fres + spec + inner + edge) * presence * rimk;
         col = col * (1.0 - 0.04 * presence) + vec3f(light);
         // Coverage blends glass over the untouched backdrop + shadow.

@@ -30,8 +30,18 @@ impl FxRenderer {
             Fx::Fill(FillParams { style: FillStyle::FlutedGlass(p), .. }) => p.frost > 0.0,
             _ => false,
         };
-        if frame.layers.iter().any(wants_blur) {
+        let frosted = frame.layers.iter().filter(|l| wants_blur(l)).count();
+        if frosted > 0 {
             self.blur_passes.get();
+            // Every frosted layer of the frame blurs its own backdrop, however many there are.
+            let need = frosted * BLUR_MIPS as usize;
+            if need > self.blur_cap {
+                self.blur_cap = need.next_power_of_two();
+                self.blur_uniforms = blur_uniforms(device, self.blur_cap);
+                // The groups made so far bind the buffer this replaces.
+                self.blur = None;
+                self.blur_binds = BindSet::new();
+            }
             if self.blur.as_ref().is_none_or(|b| b.size != frame.viewport) {
                 self.blur = Some(BlurPyramid::new(device, frame.viewport, &self.blur_bgl, &self.dummy, &self.sampler, &self.blur_uniforms));
             }

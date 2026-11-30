@@ -72,7 +72,18 @@ struct BlurPyramid {
 }
 
 const BLUR_MIPS: u32 = 6;
+/// Uniform slots for a frame's backdrop blurs to start with, `BLUR_MIPS` to each frosted layer.
+/// `prepare` grows the buffer to the frame, so a layer past the tenth keeps its frost.
 const BLUR_SLOTS: usize = 64;
+
+fn blur_uniforms(device: &wgpu::Device, slots: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("fx blur params"),
+        size: (slots * 256) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
 
 /// Group 1's resources: backdrop, source and blurred backdrop views, and the backdrop encoding.
 pub(crate) type Fx1Key = ([wgpu::TextureView; 3], usize);
@@ -178,6 +189,7 @@ pub struct FxRenderer {
     blur_passes: Passes<2>,
     blur_bgl: wgpu::BindGroupLayout,
     blur_uniforms: wgpu::Buffer,
+    blur_cap: usize,
     blur_slot: usize,
     viewport: [u32; 2],
     opts: FxOptions,
@@ -299,12 +311,7 @@ impl FxRenderer {
             immediate_size: 0,
         });
         let blur_passes = Passes::new(device, blur_layout, "fx blur", include_str!("shaders/blur.wgsl"), ["fs_down", "fs_up"], wgpu::TextureFormat::Rgba16Float);
-        let blur_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx blur params"),
-            size: (BLUR_SLOTS * 256) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let blur_uniforms = blur_uniforms(device, BLUR_SLOTS);
 
         let inst_cap = 64;
         let xform_cap = 4096;
@@ -334,6 +341,7 @@ impl FxRenderer {
             blur_passes,
             blur_bgl,
             blur_uniforms,
+            blur_cap: BLUR_SLOTS,
             blur_slot: 0,
             viewport: [0, 0],
             opts,
@@ -482,7 +490,7 @@ impl FxRenderer {
         let Some(Some(p)) = self.prepared.get(layer) else { return false };
         let (Some(pyr), true) = (self.blur.as_ref(), p.blur_px > 0.0) else { return false };
         let mips = pyr.down.len();
-        if mips < 2 || self.blur_slot + mips > BLUR_SLOTS {
+        if mips < 2 || self.blur_slot + mips > self.blur_cap {
             return false;
         }
         // Pyramid level (half-res mip) whose blur matches the sigma; the fraction crossfades levels.

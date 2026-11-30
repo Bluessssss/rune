@@ -1,0 +1,1 @@
+- A frame can frost any number of layers: the backdrop-blur uniforms grow to the frame, where the layers after the tenth used to lose their blur.
