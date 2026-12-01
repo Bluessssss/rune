@@ -846,6 +846,11 @@ impl El {
     pub fn live_scale(mut self, value: impl Into<crate::live::Binding<f32>>) -> Self {
         self.bind_live(crate::live::Bound::new(value, crate::live::Property::Scale)); self
     }
+    /// Bind the rotation in radians about the node's pivot, in place of [`El::rotate`]: a value
+    /// that changes every frame (a face swaying) turns the element without running the view.
+    pub fn live_rotate(mut self, value: impl Into<crate::live::Binding<f32>>) -> Self {
+        self.bind_live(crate::live::Bound::new(value, crate::live::Property::Rotate)); self
+    }
     /// Bind the [start, end] span of a shape's strokes that draws, as fractions (0 to 1) of
     /// their combined length, as [`Shape::trimmed`](crate::Shape::trimmed) cuts them. A
     /// [`Tween`](crate::Tween) runs a countdown ring or a travelling dash without rebuilding.

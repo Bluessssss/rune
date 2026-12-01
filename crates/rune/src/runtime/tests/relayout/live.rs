@@ -115,3 +115,33 @@ fn resize_keeps_live_bindings_without_running_the_view() {
         assert_eq!(rt.scene.get(node(&rt, "thumb").id, prop::FRAME), Some(MRect::new(10.0, w / 10.0, 8.0, 40.0)));
     }
 }
+
+struct Turning { turn: Live<f32>, bound: bool, fallback: f32 }
+
+fn turning(s: &Turning, _: &mut Cx<Turning>) -> El {
+    ran();
+    let face = el().key("face").size(40.0, 40.0).fill(Color::WHITE).rotate(s.fallback);
+    row().w_full().h_full().child(if s.bound { face.live_rotate(&s.turn) } else { face })
+}
+
+#[test]
+fn a_live_rotation_turns_the_element_without_running_the_view() {
+    let mut rt = Runtime::new(Turning { turn: Live::new(0.3), bound: true, fallback: 0.1 }, turning, (300.0, 300.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    let rotation = |rt: &Runtime<Turning>| rt.presented_pose("face").unwrap().rotation();
+    assert!((rotation(&rt) - 0.3).abs() < 1e-6, "the bound value, not the static one");
+    for turn in [0.5_f32, -0.2, 0.05] {
+        rt.state.turn.set(turn);
+        assert_eq!(views(|| { rt.frame(1.0 / 60.0); }), 0);
+        assert!((rotation(&rt) - turn).abs() < 1e-6);
+    }
+    // A view run for something else leaves the bound rotation where it is.
+    rt.update(|s, _| s.fallback = 0.2);
+    rt.frame(1.0 / 60.0);
+    assert!((rotation(&rt) - 0.05).abs() < 1e-6);
+    // Unbound, the element takes its own rotation again.
+    rt.update(|s, _| s.bound = false);
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0);
+    assert!((rotation(&rt) - 0.2).abs() < 1e-6, "{}", rotation(&rt));
+}

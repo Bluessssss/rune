@@ -135,6 +135,11 @@ impl<S: 'static> Runtime<S> {
                         |b| f32::decode(b).max(0.0), op,
                         |cur, to| cur.is_some_and(|c| to < c),
                     ),
+                    Property::Rotate => apply(
+                        &mut self.scene, node.id, prop::ROTATION, enter, leave,
+                        f32::decode, op,
+                        |_, _| false,
+                    ),
                     Property::Offset => apply(
                         &mut self.scene, node.id, prop::OFFSET, enter, leave,
                         |b| { let [x, y] = <[f32; 2]>::decode(b); rune_motion::Vec2::new(x, y) }, op,

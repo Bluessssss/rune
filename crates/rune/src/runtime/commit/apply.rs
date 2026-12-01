@@ -534,7 +534,9 @@ impl<S: 'static> Runtime<S> {
                 self.snap_or_animate(id, P_SCALE, k, rest_quiet, 1.0, nodes[i].vis.scale_motion.as_deref().copied(), spring_l);
             }
             let turn = nodes[i].vis.rotate;
-            if turn != 0.0 || self.scene.store().has(id, prop::ROTATION) {
+            if !nodes[i].live.iter().any(|b| b.property == crate::live::Property::Rotate)
+                && (turn != 0.0 || self.scene.store().has(id, prop::ROTATION))
+            {
                 self.snap_or_animate(id, prop::ROTATION, turn, rest_quiet, 0.0, nodes[i].vis.rotate_motion.as_deref().copied(), spring_l);
             }
             let (instant, vis) = (instant || self.enters_unseen(&nodes, &unseen, i), &nodes[i].vis);
@@ -688,6 +690,7 @@ impl<S: 'static> Runtime<S> {
                         match previous.property {
                             crate::live::Property::Offset => self.scene.set(old.id, prop::OFFSET, rune_motion::Vec2::ZERO),
                             crate::live::Property::Scale => self.scene.set(old.id, prop::SCALE, 1.0),
+                            crate::live::Property::Rotate => self.scene.set(old.id, prop::ROTATION, nodes[i].vis.rotate),
                             crate::live::Property::Trim => { self.scene.store_mut().remove(old.id, P_TRIM); }
                             _ => {}
                         }
