@@ -143,7 +143,27 @@ fn shade(in: VOut) -> vec4f {
         let srcg = ctr + (local + inward * bend) / mag;
         let srcr = ctr + (local + inward * bend * (1.0 - dsp)) / mag;
         let srcb = ctr + (local + inward * bend * (1.0 + dsp)) / mag;
-        var col = vec3f(bd(srcr, s).r, bd(srcg, s).g, bd(srcb, s).b);
+        // Genmubot: dispersion reads seven points from red's to blue's, each colour weighted over
+        // the three nearest its own (glisse's spectral split, MIT), so a wide split runs from one
+        // colour into the next instead of showing three separate copies.
+        let spread = inward * bend * dsp / mag;
+        var col: vec3f;
+        if (dot(spread, spread) * s * s < 0.04) {
+            col = bd(srcg, s).rgb;
+        } else {
+            let a = bd(srcg - spread, s).rgb;
+            let b = bd(srcg - spread * 0.6667, s).rgb;
+            let cc = bd(srcg - spread * 0.3333, s).rgb;
+            let g = bd(srcg, s).rgb;
+            let e2 = bd(srcg + spread * 0.3333, s).rgb;
+            let f = bd(srcg + spread * 0.6667, s).rgb;
+            let h = bd(srcg + spread, s).rgb;
+            col = vec3f(
+                (a.r + b.r * 0.6667 + cc.r * 0.3333) * 0.5,
+                (b.g * 0.3333 + cc.g * 0.6667 + g.g + e2.g * 0.6667 + f.g * 0.3333) / 3.0,
+                (e2.b * 0.3333 + f.b * 0.6667 + h.b) * 0.5,
+            );
+        }
         let frost = i.p1.y;
         if (frost > 0.0 && i.xf.x > 0.5) {
             // Frosted: the dual-filter pyramid, refracted like the clear image (so the rim still
@@ -182,9 +202,11 @@ fn shade(in: VOut) -> vec4f {
         let sky = clamp(0.5 - 0.5 * c.q.y / c.half.y, 0.0, 1.0);
         let rimk = i.p1.w;
         let fres = pow(1.0 - tt, 3.0) * 0.05 * (0.25 + 0.75 * sky);
-        let line = gauss(depth - 0.75, 0.55);
+        // Genmubot: as iOS 26.1 draws its rim (measured by glisse): brightest at the very edge and
+        // gone 1.2pt in; the key light's reflection lights the far sides nearly as much.
+        let line = gauss(depth - 0.1, 0.6);
         let glow = gauss(depth - 1.4, 2.4);
-        let spec = line * (0.9 * pow(facing, 2.5) + 0.12 * pow(away, 3.0)) + glow * 0.1 * pow(facing, 4.0);
+        let spec = line * (0.9 * pow(facing, 2.5) + 0.5 * pow(away, 2.5)) + glow * 0.1 * pow(facing, 4.0);
         let inner = gauss(tt - 0.32, 0.18) * away * away * 0.06;
         // Genmubot: the hairline follows the light too; an even one reads as a glowing ring.
         let edge = gauss(depth - 0.3, 0.45) * 0.12 * (pow(facing, 2.0) + 0.3 * pow(away, 2.0));
