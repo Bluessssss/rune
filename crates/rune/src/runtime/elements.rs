@@ -413,8 +413,13 @@ impl<S: 'static> Runtime<S> {
         for read in std::mem::take(&mut tx.pick_reads) {
             let picked = self.element_at_within(read.within.as_deref(), read.x, read.y, read.pick);
             if let Some(f) = read.take() {
+                // A read that only fed live values (`Tx::live_only`) leaves the view as it is.
+                let before = std::mem::take(&mut tx.live_only);
                 f(states!(self), picked, tx);
-                self.dirty = true;
+                let live = std::mem::replace(&mut tx.live_only, before);
+                if !live || self.skip_view("a pick read") {
+                    self.dirty = true;
+                }
             }
         }
         // A callback may ask again, but cannot keep this dispatch running indefinitely.

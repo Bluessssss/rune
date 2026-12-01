@@ -145,3 +145,22 @@ fn a_live_rotation_turns_the_element_without_running_the_view() {
     rt.frame(1.0);
     assert!((rotation(&rt) - 0.2).abs() < 1e-6, "{}", rotation(&rt));
 }
+
+#[test]
+fn a_pick_read_that_only_feeds_live_values_runs_no_view() {
+    let mut rt = Runtime::new(Turning { turn: Live::new(0.0), bound: true, fallback: 0.0 }, turning, (300.0, 300.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    let ask = |rt: &mut Runtime<Turning>, live: bool| views(|| {
+        rt.update_if(|_, tx| {
+            tx.element_at_with::<Turning>(20.0, 20.0, crate::Pick::default(), move |s, picked, tx| {
+                s.turn.set(if picked.is_some() { 0.4 } else { 0.0 });
+                if live { tx.live_only(); }
+            });
+            false
+        });
+        rt.frame(1.0 / 60.0);
+    });
+    assert_eq!(ask(&mut rt, true), 0);
+    assert!((rt.presented_pose("face").unwrap().rotation() - 0.4).abs() < 1e-6);
+    assert_eq!(ask(&mut rt, false), 1, "a read that may change what the view reads still runs it");
+}
