@@ -84,6 +84,11 @@ impl MarkdownStyle {
         self.table_head_rule = Some(c);
         self
     }
+    /// A hairline between columns, in every row, as a spreadsheet's grid; none by default.
+    pub fn table_column_rules(mut self, c: Color) -> Self {
+        self.table_column_rule = Some(c);
+        self
+    }
     /// The header row's weight (the strong weight by default), for a medium-weight `th` beside
     /// bold `strong` text.
     pub fn table_header_weight(mut self, w: f32) -> Self {
@@ -323,6 +328,11 @@ impl Renderer {
                 (false, _) => cell.w(*natural).shrink().min_w(*min),
                 (true, false) => cell.w_frac(natural / total).shrink().min_w(*min),
                 (true, true) => cell.w_frac(natural / total).shrink().min_w(*natural),
+            };
+            // Out of flow, so the rule takes no width from the column it edges.
+            let cell = match self.s.table_column_rule {
+                Some(c) if j > 0 => cell.child(el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(0.5).fill(c).a11y_hidden()),
+                _ => cell,
             };
             r = r.child(
                 // Clipped: a word wider than a shrunk column (or a row still streaming in) must

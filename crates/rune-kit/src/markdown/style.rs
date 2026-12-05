@@ -34,6 +34,7 @@ pub struct MarkdownStyle {
     pub(super) table_head_fill: Color,
     pub(super) table_head_text: Color,
     pub(super) table_head_rule: Option<Color>,
+    pub(super) table_column_rule: Option<Color>,
     pub(super) table_head_weight: Option<f32>,
     pub(super) table_min_column: f32,
     pub(super) table_tabular: bool,
@@ -148,6 +149,7 @@ impl MarkdownStyle {
             table_head_fill: c.layer_01,
             table_head_text: c.text_base,
             table_head_rule: None,
+            table_column_rule: None,
             table_head_weight: None,
             table_min_column: 120.0,
             table_tabular: true,
@@ -453,6 +455,7 @@ impl std::hash::Hash for MarkdownStyle {
             table_head_fill,
             table_head_text,
             table_head_rule,
+            table_column_rule,
             table_head_weight,
             table_min_column,
             table_tabular,
@@ -488,6 +491,7 @@ impl std::hash::Hash for MarkdownStyle {
             .map(f32_bits)
             .hash(state);
         (table_outline, table_rule, table_head_fill, table_head_text, table_head_rule, table_head_weight.map(f32_bits), table_tabular, table_font).hash(state);
+        table_column_rule.hash(state);
         ([f32_bits(table_pad[0]), f32_bits(table_pad[1])], table_flush_left, table_head_pad.map(|p| p.map(f32_bits)), table_full_width, table_margin.map(f32_bits)).hash(state);
         table_frame.map(|TableFrame { fill, ring, pad }| (fill, ring, f32_bits(pad))).hash(state);
         match table_body {
